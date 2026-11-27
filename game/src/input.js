@@ -1,101 +1,109 @@
-// Keyboard and mouse input, kept apart from the game logic: the world asks
-// this module what the player is doing, and the menus ask what was clicked.
-//
-// Keys: arrows or WASD to move, Space / Up / W to jump, Down / S to duck and
-// hide, P to pause, M to mute, Enter to confirm. The canvas also reports
-// clicks in game coordinates, so the title, shop and end screens are buttons.
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
-export const ACTION_MUTE = 4;
+// Gobble Run 3D — keyboard and mouse input.
+// Arrow keys / WASD steer, Space / Up / W jumps and flaps, Down / S ducks
+// and hides, Shift sprints, P pauses, M mutes, Enter confirms, 1-5 buy in
+// the shop. Clicking the left or right half of the screen steers, and
+// clicking the big GOBBLE button scares the farmer back a step.
 
-export function createInput(canvas) {
-  const keys = new Set();
-  const actions = { bits: 0 };
-  let click = null;
-  let hover = { x: -1, y: -1 };
+const GobbleInput = (function () {
+  const keys = {};
+  const pressed = {};
+  let steerClick = 0; // -1 left, +1 right, set by a mouse click
+  let gobbleClick = false;
 
-  function canvasPoint(event) {
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
-    };
+  function isDown(code) { return !!keys[code]; }
+
+  function wasPressed(code) {
+    if (pressed[code]) { pressed[code] = false; return true; }
+    return false;
   }
 
   function onKeyDown(event) {
-    const key = event.key;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(key)) {
+    if (event.repeat) return;
+    keys[event.code] = true;
+    pressed[event.code] = true;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(event.code) >= 0) {
       event.preventDefault();
     }
-    if (event.repeat) return;
-    keys.add(key.length === 1 ? key.toLowerCase() : key);
-    if (key === ' ' || key === 'Enter') actions.bits |= ACTION_CONFIRM;
-    if (key === 'p' || key === 'P' || key === 'Escape') actions.bits |= ACTION_PAUSE;
-    if (key === 'm' || key === 'M') actions.bits |= ACTION_MUTE;
   }
 
-  function onKeyUp(event) {
-    const key = event.key;
-    keys.delete(key.length === 1 ? key.toLowerCase() : key);
+  function onKeyUp(event) { keys[event.code] = false; }
+
+  function onMouseDown(event) {
+    const x = event.clientX / window.innerWidth;
+    if (x < 0.5) steerClick = -1; else steerClick = 1;
   }
 
-  function onPointerDown(event) {
-    click = canvasPoint(event);
+  function takeSteerClick() {
+    const value = steerClick;
+    steerClick = 0;
+    return value;
   }
 
-  function onPointerMove(event) {
-    hover = canvasPoint(event);
+  function takeGobbleClick() {
+    const value = gobbleClick;
+    gobbleClick = false;
+    return value;
   }
 
-  function onBlur() {
-    keys.clear();
+  function arm() {
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('mousedown', onMouseDown);
+    const gobble = document.getElementById('gobble-btn');
+    if (gobble) {
+      gobble.addEventListener('mousedown', function (event) {
+        event.stopPropagation();
+        gobbleClick = true;
+      });
+    }
   }
 
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
-  canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
+  function left() {
+    return isDown('ArrowLeft') || isDown('KeyA');
+  }
+
+  function right() {
+    return isDown('ArrowRight') || isDown('KeyD');
+  }
+
+  function jumpPressed() {
+    return wasPressed('Space') || wasPressed('ArrowUp') || wasPressed('KeyW');
+  }
+
+  function duckHeld() {
+    return isDown('ArrowDown') || isDown('KeyS');
+  }
+
+  function sprintHeld() {
+    return isDown('ShiftLeft') || isDown('ShiftRight');
+  }
+
+  function pausePressed() { return wasPressed('KeyP'); }
+  function mutePressed() { return wasPressed('KeyM'); }
+  function confirmPressed() { return wasPressed('Enter'); }
+  function shopKey() {
+    for (let i = 1; i <= 5; i++) {
+      if (wasPressed('Digit' + i)) return i;
+    }
+    return 0;
+  }
 
   return {
-    // -1, 0 or 1: which way the player is steering this frame.
-    direction() {
-      const left = keys.has('ArrowLeft') || keys.has('a');
-      const right = keys.has('ArrowRight') || keys.has('d');
-      if (left && !right) return -1;
-      if (right && !left) return 1;
-      return 0;
-    },
-    jumping() {
-      return keys.has('ArrowUp') || keys.has('w') || keys.has(' ');
-    },
-    ducking() {
-      return keys.has('ArrowDown') || keys.has('s');
-    },
-    // One-shot actions since the last call (confirm / pause / mute).
-    takeActions() {
-      const bits = actions.bits;
-      actions.bits = 0;
-      return bits;
-    },
-    // The latest click in canvas coordinates, consumed once.
-    takeClick() {
-      const point = click;
-      click = null;
-      return point;
-    },
-    hover() {
-      return hover;
-    },
-    // Number keys 1-5 for the shop, consumed once.
-    digit() {
-      for (const key of ['1', '2', '3', '4', '5']) {
-        if (keys.has(key)) {
-          keys.delete(key);
-          return Number(key);
-        }
-      }
-      return 0;
-    },
+    arm: arm,
+    isDown: isDown,
+    wasPressed: wasPressed,
+    takeSteerClick: takeSteerClick,
+    takeGobbleClick: takeGobbleClick,
+    left: left,
+    right: right,
+    jumpPressed: jumpPressed,
+    duckHeld: duckHeld,
+    sprintHeld: sprintHeld,
+    pausePressed: pausePressed,
+    mutePressed: mutePressed,
+    confirmPressed: confirmPressed,
+    shopKey: shopKey,
   };
-}
+})();
+
+window.GobbleInput = GobbleInput;
